@@ -16,7 +16,6 @@ from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.lib.styles import getSampleStyleSheet
 
-
 # ============================================================
 # PNTOPSISForge v1.0
 # A Pythagorean Neutrosophic TOPSIS Decision Support System
@@ -68,7 +67,6 @@ PNS_TABLES: Dict[int, Dict[int, Tuple[float, float, float]]] = {
     },
 }
 
-
 # -----------------------------
 # Helper functions
 # -----------------------------
@@ -85,7 +83,6 @@ def is_bc_row(values: List[str]) -> bool:
         return False
     return all(x in {"B", "C"} for x in cleaned)
 
-
 def coerce_int_matrix(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     for c in out.columns:
@@ -95,17 +92,14 @@ def coerce_int_matrix(df: pd.DataFrame) -> pd.DataFrame:
             raise ValueError(f"Column '{c}' contains non-integer values. ({e})")
     return out
 
-
 def validate_score_range(df_int: pd.DataFrame, scale: int) -> None:
     lo, hi = 1, scale
     bad = (df_int < lo) | (df_int > hi)
     if bad.values.any():
-        idx = np.argwhere(bad.values)[0]
-        r, c = idx[0], idx[1]
+        r, c = np.argwhere(bad.values)[0]
         raise ValueError(
             f"Invalid crisp score: {df_int.iloc[r, c]}. Allowed range for {scale}-point scale is {lo}..{hi}."
         )
-
 
 def map_crisp_to_pns(df_int: pd.DataFrame, scale: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     table = PNS_TABLES[scale]
@@ -119,8 +113,9 @@ def map_crisp_to_pns(df_int: pd.DataFrame, scale: int) -> Tuple[np.ndarray, np.n
             tau[i, j], xi[i, j], eta[i, j] = t, x, e
     return tau, xi, eta
 
-
-def normalize_pns(tau: np.ndarray, xi: np.ndarray, eta: np.ndarray, crit_types: List[str]) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def normalize_pns(
+    tau: np.ndarray, xi: np.ndarray, eta: np.ndarray, crit_types: List[str]
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     _, n = tau.shape
     tau_n = np.zeros_like(tau)
     xi_n = np.zeros_like(xi)
@@ -129,14 +124,18 @@ def normalize_pns(tau: np.ndarray, xi: np.ndarray, eta: np.ndarray, crit_types: 
     for j in range(n):
         ctype = crit_types[j].upper()
         if ctype == "B":
-            tmax, xmax, emax = float(np.max(tau[:, j])), float(np.max(xi[:, j])), float(np.max(eta[:, j]))
+            tmax = float(np.max(tau[:, j]))
+            xmax = float(np.max(xi[:, j]))
+            emax = float(np.max(eta[:, j]))
             if tmax == 0 or xmax == 0 or emax == 0:
                 raise ValueError(f"Normalization failed: max component is 0 for criterion {j+1}.")
             tau_n[:, j] = tau[:, j] / tmax
             xi_n[:, j] = xi[:, j] / xmax
             eta_n[:, j] = eta[:, j] / emax
         elif ctype == "C":
-            tmin, xmin, emin = float(np.min(tau[:, j])), float(np.min(xi[:, j])), float(np.min(eta[:, j]))
+            tmin = float(np.min(tau[:, j]))
+            xmin = float(np.min(xi[:, j]))
+            emin = float(np.min(eta[:, j]))
             if np.any(tau[:, j] == 0) or np.any(xi[:, j] == 0) or np.any(eta[:, j] == 0):
                 raise ValueError(f"Normalization failed: a component is 0 in criterion {j+1}.")
             tau_n[:, j] = tmin / tau[:, j]
@@ -146,15 +145,19 @@ def normalize_pns(tau: np.ndarray, xi: np.ndarray, eta: np.ndarray, crit_types: 
             raise ValueError("Criterion types must be only 'B' or 'C'.")
     return tau_n, xi_n, eta_n
 
+def apply_weights(
+    tau_n: np.ndarray, xi_n: np.ndarray, eta_n: np.ndarray, w: np.ndarray
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    w2 = w.reshape(1, -1)
+    return tau_n * w2, xi_n * w2, eta_n * w2
 
-def apply_weights(tau_n: np.ndarray, xi_n: np.ndarray, eta_n: np.ndarray, w: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    return tau_n * w.reshape(1, -1), xi_n * w.reshape(1, -1), eta_n * w.reshape(1, -1)
-
-
-def compute_ideals(tau_w: np.ndarray, xi_w: np.ndarray, eta_w: np.ndarray, crit_types: List[str]):
+def compute_ideals(
+    tau_w: np.ndarray, xi_w: np.ndarray, eta_w: np.ndarray, crit_types: List[str]
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     n = tau_w.shape[1]
     tau_p = np.zeros(n); xi_p = np.zeros(n); eta_p = np.zeros(n)
     tau_n = np.zeros(n); xi_n = np.zeros(n); eta_n = np.zeros(n)
+
     for j in range(n):
         if crit_types[j].upper() == "B":
             tau_p[j], xi_p[j], eta_p[j] = np.max(tau_w[:, j]), np.min(xi_w[:, j]), np.min(eta_w[:, j])
@@ -162,8 +165,8 @@ def compute_ideals(tau_w: np.ndarray, xi_w: np.ndarray, eta_w: np.ndarray, crit_
         else:
             tau_p[j], xi_p[j], eta_p[j] = np.min(tau_w[:, j]), np.max(xi_w[:, j]), np.max(eta_w[:, j])
             tau_n[j], xi_n[j], eta_n[j] = np.max(tau_w[:, j]), np.min(xi_w[:, j]), np.min(eta_w[:, j])
-    return tau_p, xi_p, eta_p, tau_n, xi_n, eta_n
 
+    return tau_p, xi_p, eta_p, tau_n, xi_n, eta_n
 
 # -----------------------------
 # Distances
@@ -173,18 +176,17 @@ def dist_pn_euclidean(tau_row, xi_row, eta_row, tau_ideal, xi_ideal, eta_ideal) 
     diff2 = (tau_row - tau_ideal) ** 2 + (xi_row - xi_ideal) ** 2 + (eta_row - eta_ideal) ** 2
     return float(math.sqrt((1.0 / (3.0 * n)) * float(np.sum(diff2))))
 
-
 def dist_pn_hamming(tau_row, xi_row, eta_row, tau_ideal, xi_ideal, eta_ideal) -> float:
     n = tau_row.shape[0]
     s = np.abs(tau_row - tau_ideal) + np.abs(xi_row - xi_ideal) + np.abs(eta_row - eta_ideal)
     return float((1.0 / (3.0 * n)) * float(np.sum(s)))
 
-
 def dist_fiq(tau_row, xi_row, eta_row, tau_ideal, xi_ideal, eta_ideal) -> float:
     """
-    FIQ distance per Eq. (23)-(24), using per-criterion exponent 1/p_j.
+    FIQ distance (automated parameters) using per-criterion exponent 1/p_j.
     """
     n = tau_row.shape[0]
+
     d_tau = np.abs(tau_row - tau_ideal)
     d_xi = np.abs(xi_row - xi_ideal)
     d_eta = np.abs(eta_row - eta_ideal)
@@ -204,22 +206,19 @@ def dist_fiq(tau_row, xi_row, eta_row, tau_ideal, xi_ideal, eta_ideal) -> float:
     contrib = inner ** (1.0 / p)
     return float((1.0 / (3.0 * n)) * float(np.sum(contrib)))
 
-
 DIST_FUNCS = {
     "PN-Euclidean": dist_pn_euclidean,
     "PN-Hamming": dist_pn_hamming,
     "FIQ": dist_fiq,
 }
 
-
 def format_triplets(tau: np.ndarray, xi: np.ndarray, eta: np.ndarray, decimals: int = 2) -> pd.DataFrame:
     m, n = tau.shape
     out = np.empty((m, n), dtype=object)
     for i in range(m):
         for j in range(n):
-            out[i, j] = f"({tau[i,j]:.{decimals}f}, {xi[i,j]:.{decimals}f}, {eta[i,j]:.{decimals}f})"
+            out[i, j] = f"({tau[i, j]:.{decimals}f}, {xi[i, j]:.{decimals}f}, {eta[i, j]:.{decimals}f})"
     return pd.DataFrame(out)
-
 
 def to_excel_bytes(sheets: Dict[str, pd.DataFrame]) -> bytes:
     buf = io.BytesIO()
@@ -229,22 +228,20 @@ def to_excel_bytes(sheets: Dict[str, pd.DataFrame]) -> bytes:
     buf.seek(0)
     return buf.read()
 
-
 def sample_dataset_bytes_excel(scale: int) -> bytes:
-    # 5 alternatives, 4 criteria (B,B,C,C), values inside 1..scale
     crit_names = ["C1", "C2", "C3", "C4"]
     types = pd.DataFrame([["", "B", "B", "C", "C"]], columns=["Alt"] + crit_names)
 
-    # pick representative values across the range
     mid = max(1, scale // 2)
     hi = scale
     lo = 1
     df = pd.DataFrame(
-        {"Alt": ["A1", "A2", "A3", "A4", "A5"],
-         "C1": [hi, mid+1 if mid+1<=hi else hi, mid, mid-1 if mid-1>=lo else lo, lo],
-         "C2": [mid, hi, mid-1 if mid-1>=lo else lo, lo, mid+1 if mid+1<=hi else hi],
-         "C3": [lo, mid-1 if mid-1>=lo else lo, mid, hi-1 if hi-1>=lo else hi, hi],
-         "C4": [mid, mid+1 if mid+1<=hi else hi, lo, hi, mid-1 if mid-1>=lo else lo],
+        {
+            "Alt": ["A1", "A2", "A3", "A4", "A5"],
+            "C1": [hi, min(mid + 1, hi), mid, max(mid - 1, lo), lo],
+            "C2": [mid, hi, max(mid - 1, lo), lo, min(mid + 1, hi)],
+            "C3": [lo, max(mid - 1, lo), mid, max(hi - 1, lo), hi],
+            "C4": [mid, min(mid + 1, hi), lo, hi, max(mid - 1, lo)],
         }
     )
 
@@ -254,7 +251,6 @@ def sample_dataset_bytes_excel(scale: int) -> bytes:
         df.to_excel(writer, sheet_name="Input_Matrix", index=False, header=True, startrow=1)
     out.seek(0)
     return out.read()
-
 
 def build_pdf_report(
     distance_name: str,
@@ -271,18 +267,18 @@ def build_pdf_report(
     h1 = styles["Heading1"]
 
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=2*cm, rightMargin=2*cm, topMargin=2*cm, bottomMargin=2*cm)
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=2 * cm, bottomMargin=2 * cm)
 
     story = []
     story.append(Paragraph("PNTOPSISForge v1.0 Report", h1))
     story.append(Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", normal))
     story.append(Paragraph(f"Computation time (primary ranking): {elapsed_sec:.6f} seconds", normal))
-    story.append(Spacer(1, 0.35*cm))
+    story.append(Spacer(1, 0.35 * cm))
 
     story.append(Paragraph("Settings", heading))
     story.append(Paragraph(f"Linguistic scale: {scale}-point", normal))
     story.append(Paragraph(f"Primary distance: {distance_name}", normal))
-    story.append(Spacer(1, 0.25*cm))
+    story.append(Spacer(1, 0.25 * cm))
 
     story.append(Paragraph("Criteria metadata", heading))
     meta_tbl_data = [list(crit_meta.columns)] + crit_meta.values.tolist()
@@ -293,7 +289,7 @@ def build_pdf_report(
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
     ]))
     story.append(meta_tbl)
-    story.append(Spacer(1, 0.35*cm))
+    story.append(Spacer(1, 0.35 * cm))
 
     story.append(Paragraph("Ranking results", heading))
     res = result.copy().reset_index().rename(columns={"index": "Alternative"})
@@ -306,7 +302,7 @@ def build_pdf_report(
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
     ]))
     story.append(res_tbl)
-    story.append(Spacer(1, 0.35*cm))
+    story.append(Spacer(1, 0.35 * cm))
 
     story.append(Paragraph("Interpretation", heading))
     story.append(Paragraph(interpretation, normal))
@@ -314,7 +310,6 @@ def build_pdf_report(
     doc.build(story)
     buf.seek(0)
     return buf.read()
-
 
 def compute_result_for_distance(
     dist_name: str,
@@ -332,52 +327,41 @@ def compute_result_for_distance(
         S_plus[i] = dist_fn(tau_w[i, :], xi_w[i, :], eta_w[i, :], tau_p, xi_p, eta_p)
         S_minus[i] = dist_fn(tau_w[i, :], xi_w[i, :], eta_w[i, :], tau_n, xi_n, eta_n)
 
-    Pi = S_minus / (S_plus + S_minus)
+    denom = S_plus + S_minus
+    denom = np.where(denom == 0, 1e-12, denom)
+    Pi = S_minus / denom
+
     result = pd.DataFrame({"S_i_plus": S_plus, "S_i_minus": S_minus, "P_i": Pi}, index=alt_names)
     result["Rank"] = (-result["P_i"]).rank(method="dense").astype(int)
     return result.sort_values(["Rank", "P_i"], ascending=[True, False])
-
 
 # -----------------------------
 # Streamlit UI
 # -----------------------------
 st.set_page_config(page_title="PNTOPSISForge v1.0", layout="wide")
 
-
-# -----------------------------
 # UI Styling (Blue theme + Larger fonts)
-# -----------------------------
-st.markdown("""
+st.markdown(
+    """
 <style>
-/* Global font */
 html, body, [class*="css"]  { font-size: 18px; }
-
-/* Headings */
 h1 { color: #0B5394; font-size: 40px; }
 h2 { color: #0B5394; font-size: 30px; }
 h3 { color: #1F77B4; font-size: 24px; }
-
-/* Sidebar background */
 section[data-testid="stSidebar"] { background-color: #F2F6FC; }
-
-/* Dataframe */
 [data-testid="stDataFrame"] { font-size: 18px; }
-
-/* Buttons */
 button[kind="primary"] { background-color: #1F77B4; color: white; font-size: 18px; }
 button[kind="secondary"] { font-size: 18px; }
-
-/* Table header */
 thead tr th {
   background-color: #E3F2FD !important;
   color: #0B5394 !important;
   font-weight: 700 !important;
 }
-
-/* General spacing */
 .block-container { padding-top: 1.5rem; padding-bottom: 2rem; }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 st.title("PNTOPSISForge v1.0")
 st.caption("A Pythagorean Neutrosophic TOPSIS Decision Support System")
@@ -385,12 +369,12 @@ st.caption("A Pythagorean Neutrosophic TOPSIS Decision Support System")
 with st.expander("Method implemented", expanded=False):
     st.markdown(
         """
-- Crisp scores map to PNS triplets using a selected 5, 7, 9, or 11-point linguistic table (strict lookup).
+- Crisp scores map to PNS triplets using a selected 5, 7, 9, or 11-point linguistic table.
 - Criterion types are Benefit (B) or Cost (C). If missing in file, you can set them in the UI.
 - Weights: Equal or Manual (no auto-normalization; warning if sum != 1, but computation proceeds).
-- PIS/NIS follow your paper.
+- PIS/NIS follow the PNTOPSIS definition.
 - Distance options: PN-Euclidean, PN-Hamming, or FIQ.
-- Rank by relative closeness P_i = S_i_minus / (S_i_plus + S_i_minus).
+- Rank by relative closeness: P_i = S_i_minus / (S_i_plus + S_i_minus).
 """
     )
 
@@ -426,7 +410,6 @@ table_df = pd.DataFrame(
     [{"Score": k, "tau": v[0], "xi": v[1], "eta": v[2]} for k, v in PNS_TABLES[scale].items()]
 ).sort_values("Score")
 
-# Input
 st.subheader("1) Data input")
 
 def read_uploaded_file(file) -> pd.DataFrame:
@@ -490,14 +473,13 @@ else:
     crit_types = ["B"] * len(crit_names)
     st.warning("No criterion types row found. Defaulting all criteria to Benefit (B). Please adjust below before computing.")
 
-# Criterion types editor
 st.subheader("2) Criterion types (Benefit/Cost)")
 type_df = pd.DataFrame([crit_types], columns=crit_names, index=["Type (B/C)"])
 edited_type_df = st.data_editor(type_df, use_container_width=True, key="crit_types_editor")
 crit_types = [str(edited_type_df.iloc[0, j]).strip().upper() for j in range(len(crit_names))]
 
 if any(t not in {"B", "C"} for t in crit_types):
-    st.error("Criterion types must be only 'B' or 'C' for every criterion. Fix them above, then continue.")
+    st.error("Criterion types must be only 'B' or 'C' for every criterion.")
     st.stop()
 
 # Crisp matrix
@@ -518,13 +500,12 @@ crisp_show = crisp_int.copy()
 crisp_show.index = alt_names
 st.dataframe(crisp_show, use_container_width=True)
 
-# Weights
 st.subheader("4) Criteria weights")
 n_criteria = len(crit_names)
 
 if weight_mode == "Equal Weights":
     w = np.array([1.0 / n_criteria] * n_criteria, dtype=float)
-    st.info(f"Using equal weights: each w_j = 1/{n_criteria} = {1.0/n_criteria:.6f}")
+    st.info(f"Using equal weights: each w_j = 1/{n_criteria} = {1.0 / n_criteria:.6f}")
     st.dataframe(pd.DataFrame([w], columns=crit_names, index=["w"]), use_container_width=True)
 else:
     w_default = pd.DataFrame([[round(1.0 / n_criteria, 6)] * n_criteria], columns=crit_names, index=["w"])
@@ -536,24 +517,17 @@ else:
         st.stop()
 
     w_sum = float(np.sum(w))
-    if not np.isfinite(w_sum):
-        st.error("Manual weights contain invalid numbers.")
-        st.stop()
-
     if abs(w_sum - 1.0) > 1e-3:
         st.warning(f"Sum of weights = {w_sum:.6f} (should be 1.000000). Computation will proceed anyway.")
 
-# Linguistic table reference
 st.subheader("Reference: Selected PNS linguistic table")
 st.dataframe(table_df, use_container_width=True)
 
-# Compute
 st.subheader("5) Compute PNTOPSIS ranking")
 run = st.button("Run PNTOPSISForge", type="primary")
 if not run:
     st.stop()
 
-# Timed computation pipeline (everything once)
 t0 = time.perf_counter()
 
 tau, xi, eta = map_crisp_to_pns(crisp_int, scale)
@@ -561,19 +535,14 @@ tau_n, xi_n, eta_n = normalize_pns(tau, xi, eta, crit_types)
 tau_w, xi_w, eta_w = apply_weights(tau_n, xi_n, eta_n, w)
 tau_p, xi_p, eta_p, tau_neg, xi_neg, eta_neg = compute_ideals(tau_w, xi_w, eta_w, crit_types)
 
-# Primary result timed separately
 t1 = time.perf_counter()
 primary_result = compute_result_for_distance(
     distance_name, tau_w, xi_w, eta_w, tau_p, xi_p, eta_p, tau_neg, xi_neg, eta_neg, alt_names
 )
 t2 = time.perf_counter()
 
-pipeline_sec = t1 - t0
-primary_sec = t2 - t1
+st.info(f"Computation time - preprocessing: {t1 - t0:.6f} s | primary ranking: {t2 - t1:.6f} s")
 
-st.info(f"Computation time - preprocessing: {pipeline_sec:.6f} s | primary ranking: {primary_sec:.6f} s")
-
-# Outputs
 st.subheader("Outputs")
 
 pns_df = format_triplets(tau, xi, eta, decimals=decimals); pns_df.columns = crit_names; pns_df.index = alt_names
@@ -601,8 +570,6 @@ st.markdown("### Distances, closeness, and ranking")
 st.dataframe(primary_result, use_container_width=True)
 
 st.markdown("### Closeness chart (P_i)")
-
-# Closeness chart (P_i)
 pi_chart_df = primary_result.reset_index().rename(columns={"index": "Alternative"})
 pi_chart_df["Alternative"] = pi_chart_df["Alternative"].astype(str)
 
@@ -623,7 +590,6 @@ text = (
 )
 st.altair_chart((chart + text).configure_axis(labelFontSize=14, titleFontSize=16), use_container_width=True)
 
-
 best_alt = primary_result.index[0]
 best_pi = float(primary_result.iloc[0]["P_i"])
 best_s_plus = float(primary_result.iloc[0]["S_i_plus"])
@@ -637,10 +603,9 @@ interpretation = (
 )
 st.write(interpretation)
 
-# Sensitivity analysis
 if sensitivity_on:
     st.subheader("Sensitivity analysis - compare distances side-by-side")
-    t3 = time.perf_counter()
+
     frames = {}
     for dname in ["PN-Euclidean", "PN-Hamming", "FIQ"]:
         frames[dname] = compute_result_for_distance(
@@ -648,40 +613,43 @@ if sensitivity_on:
         )[["P_i", "Rank"]].rename(columns={"P_i": f"P_i ({dname})", "Rank": f"Rank ({dname})"})
 
     compare = pd.concat([frames["PN-Euclidean"], frames["PN-Hamming"], frames["FIQ"]], axis=1)
-    # Sort by primary ranking order for readability
     compare = compare.loc[primary_result.index]
     st.dataframe(compare, use_container_width=True)
 
-    # Quick visual of P_i across methods
-    pi_compare = pd.DataFrame({
-        "PN-Euclidean": frames["PN-Euclidean"][f"P_i (PN-Euclidean)"],
-        "PN-Hamming": frames["PN-Hamming"][f"P_i (PN-Hamming)"],
-        "FIQ": frames["FIQ"][f"P_i (FIQ)"],
-    }, index=primary_result.index)
-    
-# Sensitivity chart (P_i across distances)
-pi_compare_plot = pi_compare.reset_index().rename(columns={"index": "Alternative"})
-pi_compare_long = pi_compare_plot.melt(id_vars=["Alternative"], var_name="Distance", value_name="P_i")
-
-color_scale = alt.Scale(domain=list(pi_compare.columns), range=["#1F77B4", "#0B5394", "#6FA8DC"])
-chart2 = (
-    alt.Chart(pi_compare_long)
-    .mark_bar()
-    .encode(
-        x=alt.X("Alternative:N", title="Alternatives"),
-        y=alt.Y("P_i:Q", title="Closeness (P_i)"),
-        color=alt.Color("Distance:N", scale=color_scale, title="Distance"),
-        tooltip=["Alternative:N", "Distance:N", alt.Tooltip("P_i:Q", format=".4f")],
+    pi_compare = pd.DataFrame(
+        {
+            "PN-Euclidean": frames["PN-Euclidean"][f"P_i (PN-Euclidean)"],
+            "PN-Hamming": frames["PN-Hamming"][f"P_i (PN-Hamming)"],
+            "FIQ": frames["FIQ"][f"P_i (FIQ)"],
+        },
+        index=primary_result.index,
     )
-    .properties(height=360)
-)
-st.altair_chart(chart2.configure_axis(labelFontSize=14, titleFontSize=16).configure_legend(labelFontSize=14, titleFontSize=14), use_container_width=True)
 
+    st.markdown("### Sensitivity chart (P_i across distances)")
+    pi_compare_plot = pi_compare.reset_index().rename(columns={"index": "Alternative"})
+    pi_compare_long = pi_compare_plot.melt(id_vars=["Alternative"], var_name="Distance", value_name="P_i")
 
-    t4 = time.perf_counter()
-    st.info(f"Sensitivity analysis time: {t4 - t3:.6f} s")
+    color_scale = alt.Scale(
+        domain=["PN-Euclidean", "PN-Hamming", "FIQ"],
+        range=["#1F77B4", "#0B5394", "#6FA8DC"],
+    )
 
-# Export
+    chart2 = (
+        alt.Chart(pi_compare_long)
+        .mark_bar()
+        .encode(
+            x=alt.X("Alternative:N", title="Alternatives"),
+            y=alt.Y("P_i:Q", title="Closeness (P_i)"),
+            color=alt.Color("Distance:N", scale=color_scale, title="Distance"),
+            tooltip=["Alternative:N", "Distance:N", alt.Tooltip("P_i:Q", format=".4f")],
+        )
+        .properties(height=360)
+    )
+    st.altair_chart(
+        chart2.configure_axis(labelFontSize=14, titleFontSize=16).configure_legend(labelFontSize=14, titleFontSize=14),
+        use_container_width=True,
+    )
+
 st.subheader("Export")
 
 meta = pd.DataFrame({"Criterion": crit_names, "Type (B/C)": crit_types, "Weight": w})
@@ -710,7 +678,7 @@ pdf_bytes = build_pdf_report(
     crit_meta=meta,
     result=primary_result,
     interpretation=interpretation,
-    elapsed_sec=primary_sec,
+    elapsed_sec=(t2 - t1),
     top_k=10,
 )
 st.download_button(
